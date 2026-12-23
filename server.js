@@ -9,7 +9,7 @@ const manifest=JSON.stringify({id:'/',name:'طيرة',short_name:'طيرة',lang
 const {fresh,deal,act,bot,actor,legal,can,sum}=new Function(html.split('/*ENGINE*/')[1].split('/*END*/')[0]+'\nreturn{fresh,deal,act,bot,actor,legal,can,sum}')();
 const FAST=+process.env.FAST||1; // tests speed the clock up
 const LIMIT=120e3/FAST,AWAY=20e3/FAST,BOT=1300/FAST,NEXT=20e3/FAST,FIND=30e3/FAST,QUICK=45e3/FAST;
-// Voice goes phone to phone. STUN finds the way; set ICE_SERVERS (JSON) to add a TURN relay for networks that block it.
+// Voice: relayed by this server (see /voice at the end), or phone to phone where STUN finds a way. ICE_SERVERS (JSON) can replace the STUN list.
 let ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}];try{if(process.env.ICE_SERVERS)ICE=JSON.parse(process.env.ICE_SERVERS)}catch(e){console.error('ICE_SERVERS is not valid JSON')}
 const BOTS=['أبو علي','حجي كريم','أبو سلام','ستار'];
 const rooms=new Map();
@@ -19,7 +19,7 @@ const PRIVACY=`<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><m
 <h2>حسابك</h2><p>من تفتح التطبيق ينطيك رقم لاعب. نحفظ بالسيرفر: رقم اللاعب، والاسم والصورة أو الإيموجي اللي تختارهم، ومستواك واستكاناتك وإحصائيات لعبك، وقائمة أصدقائك وطلباتك واللي حظرتهم، وآخر وقت فتحت بيه التطبيق. ونستخدم كوكي وحدة حتى نعرف حسابك.</p>
 <h2>الربط بحساب Google</h2><p>اختياري. نحفظ رقم تعريف حساب Google بس، حتى ترجع لحسابك من جهاز ثاني. ما نحفظ إيميلك ولا اسمك بـ Google، وما نوصل لأي شي ثاني بحسابك.</p>
 <h2>شنو يشوفون اللاعبين</h2><p>اسمك والإيموجي ومستواك وإحصائياتك يشوفوها اللي يلعبون وياك. صورتك يشوفوها أصدقاؤك واللي وياك بغرفة خاصة، وبس. رقم اللاعب يظهر لأصدقائك واللي تنطيه إياه.</p>
-<h2>المحادثة الصوتية</h2><p>اختيارية وبغرف الأصدقاء بس. الصوت ينتقل بين الأجهزة وما نسجله. حتى يوصل الصوت، أجهزة اللاعبين بالمحادثة تتبادل عنوان الإنترنت (IP) بينها، ونستخدم خدمة STUN من Google وCloudflare.</p>
+<h2>المحادثة الصوتية</h2><p>اختيارية وبغرف الأصدقاء بس. الصوت يمر من سيرفر التطبيق أو ينتقل مباشرة بين الأجهزة، وبالحالتين ما نسجله ولا نحفظه. وحتى يصير الاتصال المباشر، أجهزة اللاعبين بالمحادثة تتبادل عنوان الإنترنت (IP) بينها، ونستخدم خدمة STUN من Google وCloudflare.</p>
 <h2>على جهازك</h2><p>سجل آخر المباريات والإعدادات تنحفظ بمتصفح جهازك. مزود الاستضافة ممكن يسجل عنوان الإنترنت (IP) لتشغيل الخدمة.</p>
 <h2>حذف الحساب</h2><p>افتح الحساب داخل التطبيق واضغط "احذف حسابي". ينمسح حسابك وكل بياناته من السيرفر مباشرة. وإذا ما تكدر تدخل، راسلنا. حساب الضيف اللي ما لعب أونلاين وما عنده أصدقاء ينمسح بعد 60 يوم من آخر استخدام.</p>
 <h2>للتواصل</h2><p><a href="mailto:${MAIL}">${MAIL}</a></p></body></html>`;
@@ -46,7 +46,7 @@ const write=(c,t,d)=>c.write('event: '+t+'\ndata: '+JSON.stringify(d)+'\n\n');
 function sendState(R,only){R.seats.forEach((s,k)=>{if(!s||(only&&s!==only))return;const d={n:R.n,S:view(R,k),left:R.due&&actor(R.S)===k?Math.max(0,R.due-Date.now()):0,ready:R.ready.has(s.token)};s.conns.forEach(c=>write(c,'state',d))})}
 function sendRoom(R,only){R.seats.forEach((s,k)=>{if(!s||(only&&s!==only))return;
   const seats=R.seats.map((x,i)=>x?{name:x.name,e:x.e,img:x.img,on:online(x),host:x.token===R.host,pid:x.pid,voice:x.voice,...badge(x)}:{bot:1,name:BOTS[i],head:i%3+1});
-  s.conns.forEach(c=>write(c,'room',{code:R.code,me:k,host:!R.pub&&s.token===R.host,pub:!!R.pub,wait:R.startAt?Math.max(0,R.startAt-Date.now()):0,playing:!!R.S&&R.S.ph!=='end',seats}))})}
+  s.conns.forEach(c=>write(c,'room',{code:R.code,me:k,host:!R.pub&&s.token===R.host,pub:!!R.pub,ice:R.pub?undefined:ICE,wait:R.startAt?Math.max(0,R.startAt-Date.now()):0,playing:!!R.S&&R.S.ph!=='end',seats}))})}
 
 /* one timer a room: computer moves, automatic ماكو, time limits, next round */
 function sched(R){
@@ -168,7 +168,7 @@ const DOOR={hello,google,
   erase(b,x){const u=A.user(x.key);if(!u||b.sure!==u.num)return{err:'صار خلل، جرب مرة ثانية'};const fs=friends(u.id);gone(u);A.run('DELETE FROM users WHERE id=?',u.id);fs.forEach(f=>tell(f.id,'friends',{}));x.cookie('');return{}}};
 const hits=new Map();setInterval(()=>hits.clear(),10e3).unref();
 
-http.createServer((q,r)=>{
+const web=http.createServer((q,r)=>{
   const u=new URL(q.url,'http://x'),json=(c,o)=>{r.writeHead(c,{'content-type':'application/json','cache-control':'no-store'});r.end(JSON.stringify(o))};
   if(q.method==='GET'&&u.pathname==='/'){r.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','referrer-policy':'strict-origin-when-cross-origin','x-content-type-options':'nosniff'});return r.end(html)}
   if(q.method==='GET'&&u.pathname==='/icon.png'){r.writeHead(200,{'content-type':'image/png','cache-control':'max-age=86400'});return r.end(icon)}
@@ -204,6 +204,27 @@ http.createServer((q,r)=>{
     if(f==='join')return json(200,API.join(b,R,m));
     const s=R.seats.find(x=>x&&x.token===b.token);if(!s)return json(200,{err:'إنت مو بهاي الغرفة',gone:1});
     json(200,API[f](b,R,s))}catch(e){if(!(e instanceof SyntaxError))console.error(e);json(400,{err:'صار خلل، جرب مرة ثانية'})}});
-}).listen(process.env.PORT||3000,()=>console.log('Tayra is running'+(process.env.RAILWAY_ENVIRONMENT&&!process.env.RAILWAY_VOLUME_MOUNT_PATH?'. WARNING: no Volume attached, accounts are lost on every update':'')));
+});
+web.listen(process.env.PORT||3000,()=>console.log('Tayra is running'+(process.env.RAILWAY_ENVIRONMENT&&!process.env.RAILWAY_VOLUME_MOUNT_PATH?'. WARNING: no Volume attached, accounts are lost on every update':'')));
 setInterval(()=>{rooms.forEach(R=>R.seats.forEach(s=>s&&s.conns.forEach(c=>c.write(': \n\n'))));lines.forEach(L=>L.forEach(c=>c.write(': \n\n')))},20e3);
 setInterval(()=>rooms.forEach((R,c)=>{if(!R.seats.some(online)&&Date.now()-R.at>10*60e3){clearTimeout(R.timer);rooms.delete(c)}}),60e3);
+
+
+/* ---- voice relay: a small WebSocket endpoint. Sound frames go to the others in the same private room and are never kept. ---- */
+const frame=(op,b)=>{const n=b.length;return Buffer.concat([n<126?Buffer.from([128|op,n]):Buffer.from([128|op,126,n>>8,n&255]),b])};
+web.on('upgrade',(q,k)=>{
+  k.on('error',()=>{});const no=()=>k.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');let u,o;try{u=new URL(q.url,'http://x');o=new URL(q.headers.origin||'').host}catch(e){return no()}
+  const R=rooms.get(u.searchParams.get('code')),s=R&&!R.pub&&R.seats.find(x=>x&&x.token===u.searchParams.get('token')),key=q.headers['sec-websocket-key'];
+  if(u.pathname!=='/voice'||!s||!key||![q.headers.host,q.headers['x-forwarded-host']].includes(o))return no();
+  k.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+crypto.createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')+'\r\n\r\n');
+  k.setNoDelay(true);k.setTimeout(0);if(s.ear)s.ear.destroy();s.ear=k;s.direct=new Set();const me=Buffer.from(s.pid,'hex');let buf=Buffer.alloc(0),n=0;
+  const beat=setInterval(()=>{n=0;if(!R.seats.includes(s)||rooms.get(R.code)!==R)k.destroy()},1000),ping=setInterval(()=>k.write(frame(9,Buffer.alloc(0))),25e3);
+  k.on('close',()=>{clearInterval(beat);clearInterval(ping);if(s.ear===k)s.ear=null});
+  k.on('data',d=>{buf=buf.length?Buffer.concat([buf,d]):d;
+    while(buf.length>=6){const op=buf[0]&15;let len=buf[1]&127,at=2;if(!(buf[1]&128)||len===127)return k.destroy();if(len===126){if(buf.length<8)return;len=buf.readUInt16BE(2);at=4}if(len>2000)return k.destroy();if(buf.length<at+4+len)return;
+      const m=buf.subarray(at,at+4),b=Buffer.from(buf.subarray(at+4,at+4+len));for(let i=0;i<len;i++)b[i]^=m[i&3];buf=buf.subarray(at+4+len);
+      if(op===8)return k.end(frame(8,Buffer.alloc(0)));if(op===9)k.write(frame(10,b));
+      if(op===1)try{const a=JSON.parse(b);if(Array.isArray(a))s.direct=new Set(a.slice(0,4).map(String))}catch(e){}
+      if(op===2&&len===323&&s.voice===1&&++n<=60){const f=frame(2,Buffer.concat([me,b]));R.seats.forEach(x=>{if(x&&x!==s&&x.ear&&x.voice&&!x.direct.has(s.pid)&&x.ear.writableLength<60000)x.ear.write(f)})}}})});
+/* Railway asks politely before it swaps versions */
+for(const z of['SIGTERM','SIGINT'])process.on(z,()=>process.exit(0));

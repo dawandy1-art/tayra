@@ -127,7 +127,7 @@ main::before{top:0}main::after{bottom:0}
 .emo.go{visibility:visible;animation:emo 2.6s ease-out forwards}
 @keyframes emo{0%{opacity:0;transform:scale(.3)}12%{opacity:1;transform:scale(1.2)}20%,85%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-14px)}}
 #e0{grid-area:2/2;place-self:end center}#e1{grid-area:2/3;place-self:center end}#e2{grid-area:1/1/2/4;place-self:start center}#e3{grid-area:2/1;place-self:center start}
-#bMic{padding:0;width:46px;flex:none;background:var(--rim);color:var(--ivory);display:grid;place-items:center}#bMic svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}#bMic.live{background:#1c8a4d;color:#fff}#bMic.mute{background:var(--red);color:#fff}
+#bMic{padding:0;width:46px;flex:none;background:var(--rim);color:var(--ivory);display:grid;place-items:center}#bMic svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}#bMic.live{background:#1c8a4d;color:#fff}#bMic.talk{box-shadow:0 0 0 4px #7ff0b0}.av em.talk{box-shadow:0 0 0 3px #7ff0b0}#bMic.mute{background:var(--red);color:#fff}
 .av em{position:absolute;left:-7px;bottom:-5px;width:22px;height:22px;border-radius:50%;background:#1c8a4d;display:grid;place-items:center}.av em.mute{background:var(--red)}.av em svg{width:14px;height:14px;border:0;border-radius:0;background:none;fill:none;stroke:#fff;stroke-width:2.500;stroke-linecap:round}.seat.tap{cursor:pointer}
 #bEmo{padding:0;width:46px;flex:none;font-size:26px;line-height:1;background:var(--rim)}
 #tray{position:absolute;bottom:calc(100% + 8px);inset-inline:12px;max-width:380px;margin:auto;z-index:6;background:var(--ivory);border-radius:16px;padding:10px;display:grid;grid-template-columns:repeat(6,1fr);gap:6px;box-shadow:0 5px 0 #06333c}
@@ -583,37 +583,67 @@ function drawLobby(){const R=net&&net.room;if(!R)return;$('code').textContent=R.
 function findTick(){const w=net,R=w&&w.room;$('find').hidden=!(R&&R.pub&&!R.playing);if(R&&w.at)$('find').textContent='تبدي المباراة بعد '+Math.max(0,Math.ceil((w.at-Date.now())/1000))+' ثانية'}
 setInterval(findTick,500);
 let quick=()=>{};
-/* ---- voice chat in friends' rooms: straight between phones, the server only introduces them ---- */
+/* ---- voice chat in friends' rooms: through the server, or straight between phones where that works ---- */
 const MIC='<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',MICX=MIC.replace('</svg>','<path d="M4 4l16 16"/></svg>');
-const V={on:false,mute:false,stream:null,pcs:new Map(),deaf:new Set(),ice:[]};
+const V={on:false,mute:false,stream:null,pcs:new Map(),deaf:new Set(),ice:[],ws:null,cap:null,out:new Map(),direct:new Set()};
+/* Sound goes through the server from the first second, and moves to a direct line for each pair whose direct line really carries sound.
+   16 kHz speech, 40 ms frames, 4-bit ADPCM: about 8 KB a second while someone talks, nothing while silent. */
+const STEP=[7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767],MOVE=[-1,-1,-1,-1,2,4,6,8];
+const next4=(st,c)=>{const q=STEP[st.i];let d=q>>3;if(c&4)d+=q;if(c&2)d+=q>>1;if(c&1)d+=q>>2;st.p=Math.max(-32768,Math.min(32767,st.p+(c&8?-d:d)));st.i=Math.max(0,Math.min(88,st.i+MOVE[c&7]))};
+const enc={p:0,i:0};
+function pack(a){const o=new Uint8Array(323);o[0]=enc.p&255;o[1]=enc.p>>8&255;o[2]=enc.i;
+  for(let k=0;k<640;k++){let d=a[k]-enc.p,c=0,q=STEP[enc.i];if(d<0){c=8;d=-d}if(d>=q){c|=4;d-=q}q>>=1;if(d>=q){c|=2;d-=q}q>>=1;if(d>=q)c|=1;next4(enc,c);o[3+(k>>1)]|=k&1?c<<4:c}return o}
+function unpack(o){const st={p:(o[0]|o[1]<<8)<<16>>16,i:Math.min(88,o[2])},a=new Float32Array(640);for(let k=0;k<640;k++){next4(st,k&1?o[3+(k>>1)]>>4:o[3+(k>>1)]&15);a[k]=st.p/32768}return a}
+const GRAB=`class G extends AudioWorkletProcessor{constructor(){super();this.b=new Int16Array(640);this.n=0;this.s=0;this.w=0}process(i){const x=i[0][0];if(!x)return true;const R=sampleRate/16000;for(let k=0;k<x.length;k++){const need=R-this.w;if(need>1){this.s+=x[k];this.w+=1}else{this.s+=x[k]*need;this.b[this.n++]=Math.max(-1,Math.min(1,this.s/R))*32767;this.w=1-need;this.s=x[k]*this.w;if(this.n===640){this.port.postMessage(this.b.slice());this.n=0}}}return true}}registerProcessor('grab',G)`;
+let hush=0,pre=[];
+function heard(a){let e=0;for(let k=0;k<640;k++)e+=a[k]*a[k];const loud=Math.sqrt(e/640)>140;hush=loud?15:hush-1;const talk=hush>0&&V.on&&!V.mute;$('bMic').classList.toggle('talk',talk);
+  if(!talk){pre.push(a);if(pre.length>2)pre.shift();return}const w=V.ws;if(!w||w.readyState!==1){pre=[];return}if(w.bufferedAmount>40000)return;for(const f of pre.splice(0))w.send(pack(f));w.send(pack(a))}
+async function capOn(){capOff();if(!V.stream||!ac)return;try{await ac.resume()}catch(e){}const st=V.stream;let node;const src=ac.createMediaStreamSource(st),zero=ac.createGain();zero.gain.value=0;
+  try{const u=URL.createObjectURL(new Blob([GRAB],{type:'text/javascript'}));if(!ac.grab)await(ac.grab=ac.audioWorklet.addModule(u));node=new AudioWorkletNode(ac,'grab');node.port.onmessage=e=>heard(e.data)}
+  catch(e){ac.grab=null;node=ac.createScriptProcessor(2048,1,1);const R=ac.sampleRate/16000;let b=new Int16Array(640),n=0,t=0;node.onaudioprocess=e=>{const x=e.inputBuffer.getChannelData(0);for(;t<x.length;t+=R){b[n++]=Math.max(-1,Math.min(1,x[t|0]))*32767;if(n===640){heard(b.slice());n=0}}t-=x.length}}
+  if(V.stream!==st||!V.on)return;src.connect(node);node.connect(zero);zero.connect(ac.destination);V.cap={src,node,zero}}
+function capOff(){const c=V.cap;V.cap=null;hush=0;pre=[];if(c){c.src.disconnect();c.node.disconnect();c.zero.disconnect()}}
+function outOf(pid){let o=V.out.get(pid);if(!o){const g=ac.createGain();g.connect(ac.destination);V.out.set(pid,o={g,t:0,last:0});vcVol()}return o}
+function play(pid,bytes){if(!ac||V.direct.has(pid))return;const a=unpack(bytes),o=outOf(pid),n=Math.round(ac.sampleRate*.04),b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0),R=640/n;
+  for(let k=0;k<n;k++){const x=(k+1)*R-1,i=Math.floor(x),f=x-i,l=i<0?o.last:a[i],m=a[Math.min(639,i+1)];d[k]=l+(m-l)*f}o.last=a[639];
+  const now=ac.currentTime;if(o.t>now+.7)return;if(o.t<now+.02)o.t=now+.12;const s=ac.createBufferSource();s.buffer=b;s.connect(o.g);s.start(o.t);o.t+=.04;
+  const i=[1,2,3].find(p=>F[p].pid===pid),e=i&&document.querySelector('#p'+i+' .av em');if(e){e.classList.add('talk');clearTimeout(o.q);o.q=setTimeout(()=>{const z=document.querySelector('#p'+i+' .av em');if(z)z.classList.remove('talk')},350)}}
+function wire(){const w=net;if(!V.on||!w)return;if(V.ws){V.ws.onclose=null;V.ws.close()}const x=V.ws=new WebSocket(location.origin.replace(/^http/,'ws')+'/voice?code='+w.code+'&token='+w.token);x.binaryType='arraybuffer';
+  x.onopen=()=>{vcErr('');tellDirect()};x.onmessage=e=>{if(typeof e.data==='string'||e.data.byteLength!==329)return;const u=new Uint8Array(e.data);play([...u.subarray(0,6)].map(z=>z.toString(16).padStart(2,'0')).join(''),u.subarray(6))};
+  x.onclose=()=>{if(V.ws===x&&V.on&&net===w){V.ws=null;setTimeout(()=>{if(V.on&&net===w&&!V.ws)wire()},1500)}}}
+function tellDirect(){if(V.ws&&V.ws.readyState===1)V.ws.send(JSON.stringify([...V.direct]))}
+/* a direct line counts only while sound packets keep arriving and the phone is really playing them */
+setInterval(async()=>{if(!V.on)return;let ch=false;for(const[pid,c]of[...V.pcs]){let n=0;if(c.pc.connectionState==='connected')try{(await c.pc.getStats()).forEach(r=>{if(r.type==='inbound-rtp'&&(r.kind||r.mediaType)==='audio')n+=r.packetsReceived||0})}catch(e){}
+    const good=n>(c.n||0)&&n>20&&!c.el.paused;c.n=n;if(good!==V.direct.has(pid)){good?V.direct.add(pid):V.direct.delete(pid);ch=true}}
+  for(const pid of[...V.direct])if(!V.pcs.has(pid)){V.direct.delete(pid);ch=true}if(ch){vcVol();tellDirect()}},1500);
 const myPid=()=>{const R=net&&net.room;return R?R.seats[R.me].pid:''};
 function vcErr(t){$('vcErr').textContent=t;if(t&&!$('dAudio').open)$('msg').textContent=t}
 function vcUi(){const R=net&&net.room,ok=!!(R&&!R.pub&&window.RTCPeerConnection),b=$('bMic');b.hidden=!ok;b.className=!V.on?'':V.mute||!V.stream?'mute':'live';b.innerHTML=V.on&&(V.mute||!V.stream)?MICX:MIC;b.setAttribute('aria-label',!V.on?'ادخل للمحادثة الصوتية':V.mute?'شغل الميكروفون':'اكتم الميكروفون');
   $('swMic').disabled=!V.on||!V.stream;$('swMic').setAttribute('aria-checked',!V.on||V.mute||!V.stream);$('bHang').hidden=!V.on;
   $('mNote').textContent=V.on?(V.stream?'أصدقاؤك بالغرفة يسمعوك من يكون مفتوح':'المتصفح ما سمح بالميكروفون، تسمع بس'):ok?'اضغط زر الميكروفون يم الطاولة حتى تدخل للمحادثة':'المحادثة الصوتية بغرف الأصدقاء بس'}
-function vcVol(){V.pcs.forEach((c,pid)=>{c.el.muted=!pref.sound||V.deaf.has(pid)})}
+function vcVol(){V.pcs.forEach((c,pid)=>{c.el.muted=!pref.sound||V.deaf.has(pid)||!V.direct.has(pid)});V.out.forEach((o,pid)=>{o.g.gain.value=!pref.sound||V.deaf.has(pid)?0:1.3})}
 function vcDrop(pid){const c=V.pcs.get(pid);if(!c)return;V.pcs.delete(pid);clearTimeout(c.t);c.pc.onconnectionstatechange=null;c.pc.close();c.el.srcObject=null}
 function vcPeer(pid,sid){
-  vcDrop(pid);const pc=new RTCPeerConnection({iceServers:V.ice}),el=new Audio(),c={pc,el,sid,q:[],t:0};el.autoplay=true;el.setAttribute('playsinline','');V.pcs.set(pid,c);
+  vcDrop(pid);const pc=new RTCPeerConnection({iceServers:V.ice}),el=new Audio(),c={pc,el,sid,q:[],t:0};el.autoplay=true;el.setAttribute('playsinline','');el.muted=true;V.pcs.set(pid,c);
   pc.ontrack=e=>{el.srcObject=e.streams[0]||new MediaStream([e.track]);el.play().catch(()=>{});vcVol()};
   pc.onicecandidate=e=>{if(e.candidate)post('rtc',{to:pid,d:{sid,ice:e.candidate}})};
-  pc.onconnectionstatechange=()=>{if(V.pcs.get(pid)!==c)return;if(pc.connectionState==='connected'){clearTimeout(c.t);V.bad=0;vcErr('')}
-    if(pc.connectionState==='failed'){V.bad=(V.bad||0)+1;vcErr('ما كدرنا نوصل الصوت ويه واحد من اللاعبين. جربوا الواي فاي بدل نت الموبايل.');c.t=setTimeout(()=>{if(V.pcs.get(pid)===c){vcDrop(pid);if(V.bad<4)vcSync()}},3000)}};
+  pc.onconnectionstatechange=()=>{if(V.pcs.get(pid)!==c)return;if(pc.connectionState==='connected'){clearTimeout(c.t);V.bad=0}
+    if(pc.connectionState==='failed'){V.bad=(V.bad||0)+1;c.t=setTimeout(()=>{if(V.pcs.get(pid)===c){vcDrop(pid);if(V.bad<4)vcSync()}},3000)}};
   return c}
 function vcMic(c){if(V.stream)V.stream.getTracks().forEach(t=>c.pc.addTrack(t,V.stream))}
 async function vcCall(pid){const c=vcPeer(pid,Math.random().toString(36).slice(2));if(V.stream)vcMic(c);else c.pc.addTransceiver('audio',{direction:'recvonly'});
   try{await c.pc.setLocalDescription(await c.pc.createOffer());post('rtc',{to:pid,d:{sid:c.sid,sdp:c.pc.localDescription}})}catch(e){}}
-function vcSync(){const R=net&&net.room;vcUi();if(!R)return;const want=V.on&&!R.pub?R.seats.filter((q,i)=>!q.bot&&i!==R.me&&q.voice).map(q=>q.pid):[];
+function vcSync(){const R=net&&net.room;vcUi();if(!R)return;if(R.ice)V.ice=R.ice;const want=V.on&&!R.pub?R.seats.filter((q,i)=>!q.bot&&i!==R.me&&q.voice).map(q=>q.pid):[];
   [...V.pcs.keys()].forEach(p=>{if(!want.includes(p))vcDrop(p)});want.forEach(p=>{if(!V.pcs.has(p)&&myPid()<p)vcCall(p)})}
 async function vcGot(m){if(!V.on||!m||!m.d)return;const d=m.d;let c=V.pcs.get(m.from);
   try{if(d.sdp&&d.sdp.type==='offer'){c=vcPeer(m.from,d.sid);await c.pc.setRemoteDescription(d.sdp);vcMic(c);await c.pc.setLocalDescription(await c.pc.createAnswer());post('rtc',{to:m.from,d:{sid:c.sid,sdp:c.pc.localDescription}})}
     else if(!c||c.sid!==d.sid)return;else if(d.sdp)await c.pc.setRemoteDescription(d.sdp);
     else if(d.ice){if(c.pc.remoteDescription)await c.pc.addIceCandidate(d.ice);else c.q.push(d.ice);return}
     for(const x of c.q.splice(0))await c.pc.addIceCandidate(x)}catch(e){}}
-async function vcOn(){const w=net;$('bMic').disabled=true;let st=null;try{st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){}
+async function vcOn(){const w=net;try{ac=ac||new AudioContext();ac.resume()}catch(e){}$('bMic').disabled=true;let st=null;try{st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){}
   $('bMic').disabled=false;if(net!==w||!w){if(st)st.getTracks().forEach(t=>t.stop());return}
-  V.on=true;V.mute=false;V.stream=st;V.bad=0;vcErr(st?'':'المتصفح ما سمح بالميكروفون، تكدر تسمع بس. اسمح إله من إعدادات الموقع.');const x=await post('voice',{v:st?1:2});if(x.ice)V.ice=x.ice;vcSync()}
-function vcOff(){if(!V.on)return;[...V.pcs.keys()].forEach(vcDrop);if(V.stream)V.stream.getTracks().forEach(t=>t.stop());V.on=false;V.stream=null;V.mute=false;V.deaf.clear();vcErr('');vcUi()}
+  V.on=true;V.mute=false;V.stream=st;V.bad=0;vcErr(st?'':'المتصفح ما سمح بالميكروفون، تكدر تسمع بس. اسمح إله من إعدادات الموقع.');const x=await post('voice',{v:st?1:2});if(net!==w||!V.on)return;if(x.ice)V.ice=x.ice;wire();capOn();vcSync()}
+function vcOff(){if(!V.on)return;capOff();if(V.ws){V.ws.onclose=null;V.ws.close();V.ws=null}V.out.forEach(o=>o.g.disconnect());V.out.clear();V.direct.clear();[...V.pcs.keys()].forEach(vcDrop);if(V.stream)V.stream.getTracks().forEach(t=>t.stop());V.on=false;V.stream=null;V.mute=false;V.deaf.clear();vcErr('');vcUi()}
 function vcMute(){V.mute=!V.mute;V.stream.getTracks().forEach(t=>t.enabled=!V.mute);post('voice',{v:V.mute?2:1});vcUi()}
 $('bMic').onclick=()=>{if(!V.on)vcOn();else if(V.stream)vcMute();else{vcOff();vcOn()}};
 $('swMic').onclick=vcMute;$('bHang').onclick=()=>{post('voice',{v:0});vcOff()};
@@ -681,7 +711,7 @@ async function callPal(num){
 async function person(q,seat){
   if(!acct){toast('<span class="t">حسابك بعد ما انفتح، تأكد من النت.</span>',3000);return}
   const c=await api('card',q),D=$('dCard');if(c.err){const t=c.err;if(atHome()&&!net)$('fMsg').textContent=t;else toast('<span class="t">'+esc(t)+'</span>',3000);return}
-  const mute=seat&&V.on&&seat.pid&&V.pcs.has(seat.pid),B=[];
+  const mute=seat&&V.on&&seat.pid&&net&&net.room&&net.room.seats.some(q=>q.pid===seat.pid&&q.voice),B=[];
   if(c.rel==='')B.push(['ask','أضفه صديق','hot']);if(c.rel==='in')B.push(['ask','اقبل طلب صداقته','hot']);if(c.rel==='f'&&c.on===1&&!seat)B.push(['inv','ادعيه للعب','hot']);
   if(mute)B.push(['deaf',V.deaf.has(seat.pid)?'رجّع صوته عندي':'اكتم صوته عندي']);if(c.rel==='f')B.push(['un','احذفه من الأصدقاء','lite']);if(c.rel==='b')B.push(['unb','شيل الحظر']);else if(c.rel!=='me')B.push(['bl','احظره','lite']);
   D.innerHTML=`<div class="${ring(c.lvl)}"><span class="who"><span class="face">${faceOf(c)}</span><s>${c.lvl}</s></span></div><h2 style="margin-top:8px">${esc(c.name)}</h2><p>${esc(c.title)}${c.num?'، رقمه <span dir="ltr">'+fmt(c.num)+'</span>':''}</p>${c.rel==='out'?'<p><b>أرسلتله طلب صداقة، ننتظر موافقته.</b></p>':''}<div class="kv">${kv(c.stats)}</div><p id="cdErr" role="status" style="font-weight:700"></p><div class="btns">${B.map(b=>`<button data-v="${b[0]}" class="${b[2]==='lite'?'lite':''}" ${b[2]==='hot'?'style="background:#d8263c"':''}>${b[1]}</button>`).join('')}<button data-x class="lite">رجوع</button></div>`;
@@ -723,7 +753,7 @@ if(ONLINE){
   $('hInst').onclick=$('bInst').onclick=()=>{$('dMenu').close();$('dHome').close();if(ask1){ask1.prompt();ask1=null;return}
     $('inTxt').textContent=/iPhone|iPad|Macintosh/.test(navigator.userAgent)?'افتح اللعبة بمتصفح Safari، اضغط زر المشاركة، وبعدها "إضافة إلى الشاشة الرئيسية".':'افتح اللعبة بمتصفح Chrome، اضغط على النقاط الثلاث فوق، وبعدها "إضافة إلى الشاشة الرئيسية".';$('dInst').showModal()};
   setInterval(()=>{if(net)post('ping')},240e3);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&net&&net.es.readyState===2)connect(net)});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ac)ac.resume().catch(()=>{});if(!document.hidden&&net&&net.es.readyState===2)connect(net)});
   addEventListener('hashchange',async()=>{await ready;const c=location.hash.slice(1);if(/^\d{5}$/.test(c)&&!(net&&net.code===c))enter('join',{code:c},$('bJoin'))});
 }
 const hot=window.claude&&window.claude.hot;
