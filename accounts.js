@@ -10,7 +10,11 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,num TEXT UNIQUE NOT NULL
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS stats(uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,game TEXT NOT NULL,played INTEGER NOT NULL DEFAULT 0,won INTEGER NOT NULL DEFAULT 0,fly INTEGER NOT NULL DEFAULT 0,x INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(uid,game));
 CREATE TABLE IF NOT EXISTS rel(a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,k TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(a,b,k));
+CREATE TABLE IF NOT EXISTS daily(day TEXT NOT NULL,uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,open INTEGER NOT NULL DEFAULT 0,play INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,uid));
+CREATE TABLE IF NOT EXISTS matches(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,day TEXT NOT NULL,secs INTEGER NOT NULL,rounds INTEGER NOT NULL,people INTEGER NOT NULL,pub INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rel_b ON rel(b,k);CREATE INDEX IF NOT EXISTS sess_u ON sessions(uid);`);
+db.exec('CREATE TABLE IF NOT EXISTS items(uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item TEXT NOT NULL,paid INTEGER NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(uid,item))');
+if(!db.prepare('PRAGMA table_info(users)').all().some(c=>c.name==='fx'))db.exec("ALTER TABLE users ADD COLUMN fx TEXT NOT NULL DEFAULT 'none'");
 const cache=new Map(),Q=s=>{let q=cache.get(s);if(!q)cache.set(s,q=db.prepare(s));return q};
 const get=(s,...a)=>Q(s).get(...a),all=(s,...a)=>Q(s).all(...a),run=(s,...a)=>Q(s).run(...a);
 const tx=f=>{db.exec('BEGIN IMMEDIATE');try{const r=f();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}};
@@ -30,8 +34,30 @@ function user(key){if(!/^[0-9a-f]{48}$/.test(key||''))return null;return get('SE
 function create(p){let num;do num=String(crypto.randomInt(10000000,100000000));while(byNum(num));
   const r=run('INSERT INTO users(num,name,e,img,made,seen) VALUES(?,?,?,?,?,?)',num,p.name,p.e,p.img,Date.now(),Date.now());return byId(Number(r.lastInsertRowid))}
 const nonce=key=>sha('nonce'+key).slice(0,32);
+/* the shop: item -> price in istikans */
+const SHOP={bolt:30,slipper:50};
+const owns=uid=>all('SELECT item FROM items WHERE uid=?',uid).map(x=>x.item);
+function buy(u,item){if(!Object.hasOwn(SHOP,item))return{err:'هذا الشي مو موجود بالمتجر'};if(!u.google)return{err:'اربط حسابك بـ Google أول',link:1};
+  return tx(()=>{if(get('SELECT 1 x FROM items WHERE uid=? AND item=?',u.id,item))return{err:'هاي عندك أصلاً'};const p=SHOP[item];
+    if(!run('UPDATE users SET cups=cups-?,fx=? WHERE id=? AND cups>=?',p,item,u.id,p).changes)return{err:'استكاناتك ما تكفي'};run('INSERT INTO items VALUES(?,?,?,?)',u.id,item,p,Date.now());return{}})}
+function wear(u,fx){const o=owns(u.id);if(!(fx==='none'||o.includes(fx)||(fx==='rand'&&o.length>1)))return{err:'هاي الحركة مو عندك'};run('UPDATE users SET fx=? WHERE id=?',fx,u.id);return{}}
+/* which effect plays when this player kills a double */
+function fxOf(uid){const u=uid&&byId(uid);if(!u||u.fx==='none')return'hit';if(u.fx!=='rand')return u.fx;const o=owns(uid);return o[crypto.randomInt(o.length)]||'hit'}
 const stat=u=>get('SELECT played,won,fly,x FROM stats WHERE uid=? AND game=?',u.id,'tayra')||{played:0,won:0,fly:0,x:0};
-function mine(u,key){const L=lvl(u.xp);return{num:u.num,name:u.name,e:u.e,img:u.img,xp:u.xp,cups:u.cups,lvl:L,title:title(L),from:floorOf(L),to:floorOf(L+1),google:!!u.google,noreq:!!u.noreq,stats:stat(u),nonce:nonce(key)}}
+function mine(u,key){const L=lvl(u.xp);return{num:u.num,name:u.name,e:u.e,img:u.img,xp:u.xp,cups:u.cups,lvl:L,title:title(L),from:floorOf(L),to:floorOf(L+1),google:!!u.google,admin:isAdmin(u),noreq:!!u.noreq,stats:stat(u),items:owns(u.id),fx:u.fx,shop:SHOP,nonce:nonce(key)}}
+/* The owner: set the variable ADMIN in Railway to the owner's 8-digit player number. The page also wants that account linked to Google. */
+const ADMIN=String(process.env.ADMIN||'').replace(/\D/g,'');
+const isAdmin=u=>!!u&&ADMIN.length===8&&u.num===ADMIN&&!!u.google;
+/* whole seconds with the app open, and at an online table */
+const tick=(uid,open,play)=>run('INSERT INTO daily VALUES(?,?,?,?) ON CONFLICT(day,uid) DO UPDATE SET open=open+excluded.open,play=play+excluded.play',today(),uid,open,play);
+const match=(secs,rounds,people,pub)=>run('INSERT INTO matches(at,day,secs,rounds,people,pub) VALUES(?,?,?,?,?,?)',Date.now(),today(),Math.round(secs),rounds,people,pub?1:0);
+function report(){
+  const back=n=>new Date(Date.now()+3*36e5-n*864e5).toISOString().slice(0,10),one=(q,...a)=>get(q,...a).n;
+  const days=[...Array(14)].map((_,i)=>{const d=back(13-i),a=Date.parse(d+'T00:00:00Z')-3*36e5,x=get('SELECT count(*) n,coalesce(sum(open),0) o,coalesce(sum(play),0) p FROM daily WHERE day=?',d);return{d,players:x.n,open:x.o,play:x.p,fresh:one('SELECT count(*) n FROM users WHERE made>=? AND made<?',a,a+864e5),matches:one('SELECT count(*) n FROM matches WHERE day=?',d)}});
+  const m=get('SELECT count(*) n,coalesce(avg(secs),0) s,coalesce(sum(pub),0) p FROM matches');
+  return{users:one('SELECT count(*) n FROM users'),google:one('SELECT count(*) n FROM users WHERE google IS NOT NULL'),week:one('SELECT count(DISTINCT uid) n FROM daily WHERE day>=?',back(6)),month:one('SELECT count(DISTINCT uid) n FROM daily WHERE day>=?',back(29)),
+    open:one('SELECT coalesce(sum(open),0) n FROM daily'),play:one('SELECT coalesce(sum(play),0) n FROM daily'),matches:m.n,avg:Math.round(m.s),pub:m.p,sales:all('SELECT item,count(*) n FROM items GROUP BY item'),friends:one("SELECT count(*)/2 n FROM rel WHERE k='f'"),days,
+    top:all('SELECT u.name,u.e,u.num,u.xp,u.seen,coalesce(sum(d.open),0) open,coalesce(sum(d.play),0) play,(SELECT coalesce(sum(played),0) FROM stats WHERE uid=u.id) games FROM users u LEFT JOIN daily d ON d.uid=u.id GROUP BY u.id ORDER BY open DESC,u.seen DESC LIMIT 100').map(x=>({...x,lvl:lvl(x.xp)}))}}
 /* once a day, on the first visit */
 function gift(u){const d=today();if(u.day===d)return 0;run('UPDATE users SET day=?,cups=cups+5 WHERE id=?',d,u.id);return 5}
 
@@ -57,6 +83,6 @@ async function google(tok,want){
   return String(c.sub)}
 
 /* guests who never played, made a friend or came back are cleared after 60 days */
-function tidy(){const t=Date.now()-60*864e5;run("DELETE FROM users WHERE google IS NULL AND xp=0 AND seen<? AND id NOT IN(SELECT a FROM rel) AND id NOT IN(SELECT b FROM rel)",t);run('DELETE FROM sessions WHERE at<?',Date.now()-400*864e5)}
+function tidy(){const t=Date.now()-60*864e5;run("DELETE FROM users WHERE google IS NULL AND xp=0 AND seen<? AND id NOT IN(SELECT a FROM rel) AND id NOT IN(SELECT b FROM rel)",t);run('DELETE FROM daily WHERE day<?',new Date(Date.now()-400*864e5).toISOString().slice(0,10));run('DELETE FROM sessions WHERE at<?',Date.now()-400*864e5)}
 tidy();setInterval(tidy,864e5).unref();
-module.exports={DIR,CLIENT,get,all,run,tx,lvl,title,byId,byNum,has,blocked,session,user,create,nonce,stat,mine,gift,reward,google,sha};
+module.exports={DIR,CLIENT,get,all,run,tx,lvl,title,byId,byNum,has,blocked,session,user,create,nonce,stat,mine,gift,reward,google,sha,isAdmin,tick,match,report,buy,wear,fxOf};

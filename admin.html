@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>لوحة المتابعة، طيرة</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lalezar&family=Almarai:wght@400;700&display=swap">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#073f4a;color:#fff6e2;font:16px/1.5 Almarai,Tahoma,sans-serif}main{max-width:960px;margin:auto;padding:16px}
+h1,h2,b.n{font-family:Lalezar,Almarai,sans-serif;font-weight:400;line-height:1.1;margin:0}h1{font-size:34px}h2{font-size:24px;margin:28px 0 10px}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header h1{margin-inline-end:auto}
+button,a.b{font:700 15px Almarai,Tahoma,sans-serif;min-height:44px;padding:8px 16px;border:0;border-radius:12px;background:#0a5563;color:#fff6e2;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+button[aria-pressed=true]{background:#fff6e2;color:#1c1a1e}:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#now{background:#0f7480;border-radius:18px;padding:14px 16px;margin:14px 0;display:flex;gap:6px 24px;flex-wrap:wrap}#now b{font:400 26px/1 Lalezar,sans-serif}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.k div{background:#0a5563;border-radius:14px;padding:12px}.k b.n{display:block;font-size:30px}.k span{font-size:14px;color:#bfeae6}
+#tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+#bars{display:flex;align-items:flex-end;gap:4px;height:190px;background:#0a5563;border-radius:16px;padding:12px 10px 8px;direction:ltr}
+.c{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;font-size:13px;line-height:1.3}.c i{display:block;background:#5fd0c5;border-radius:4px 4px 0 0;min-height:2px}.c:last-child i{background:#ff8a94}.c small{font-size:13px;color:#bfeae6;margin-top:4px}
+.w{overflow-x:auto;background:#fff6e2;color:#1c1a1e;border-radius:16px}table{width:100%;border-collapse:collapse;font-size:15px;white-space:nowrap}td,th{padding:9px 10px;border-bottom:1px solid #e2d6bb;text-align:start}td span{direction:ltr;unicode-bidi:isolate}
+#msg{font-size:18px;margin-top:20px}.note{font-size:14px;color:#bfeae6}
+@media(max-width:560px){.c small{visibility:hidden;white-space:nowrap;overflow:visible}.c:nth-child(3n+2) small{visibility:visible;white-space:nowrap;margin-inline:-14px}}
+</style></head><body><main><header><h1>لوحة المتابعة</h1><button id="re">تحديث</button><a class="b" href="/">رجوع للعبة</a></header>
+<p id="msg" role="status">لحظة...</p><div id="all" hidden><div id="now"></div><div class="k" id="k"></div>
+<h2>آخر 14 يوم</h2><div id="tabs"></div><div id="bars" role="img"></div>
+<h2>اللاعبين</h2><div class="w"><table><thead><tr><th>اللاعب</th><th>المستوى</th><th>وقت الاستخدام</th><th>وقت اللعب الأونلاين</th><th>مباريات</th><th>آخر دخول</th></tr></thead><tbody id="t"></tbody></table></div>
+<p class="note">أكثر 100 لاعب استخداماً. وقت الاستخدام هو كل الوقت والتطبيق مفتوح، وبيه اللعب ضد الكمبيوتر. الأوقات تنحسب من يوم إضافة هاي الصفحة، ويوم بغداد.</p></div></main>
+<script>{
+const $=i=>document.getElementById(i),esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const dur=s=>{const m=Math.round(s/60);return m<60?m+' دقيقة':Math.floor(m/60)+' ساعة'+(m%60?' و'+m%60+' د':'')};
+const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<2?'هسه':m<60?'قبل '+m+' دقيقة':m<1440?'قبل '+Math.round(m/60)+' ساعة':'قبل '+Math.round(m/1440)+' يوم'};
+const M=[['players','لاعبين',x=>x],['fresh','حسابات جديدة',x=>x],['matches','مباريات أونلاين',x=>x],['open','دقايق الاستخدام',x=>Math.round(x/60)]];let D=null,m=0;
+function bars(){const[k,t,f]=M[m],v=D.days.map(d=>f(d[k])),top=Math.max(1,...v);$('bars').setAttribute('aria-label',t+': '+D.days.map((d,i)=>d.d+' '+v[i]).join('، '));
+  $('bars').innerHTML=D.days.map((d,i)=>`<div class="c">${v[i]||''}<i style="height:${v[i]/top*72}%"></i><small>${+d.d.slice(8)}/${+d.d.slice(5,7)}</small></div>`).join('');$('tabs').innerHTML=M.map((x,i)=>`<button data-i="${i}" aria-pressed="${i===m}">${x[1]}</button>`).join('')}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b){m=+b.dataset.i;bars()}};
+async function load(){let x;try{x=await(await fetch('/api/admin',{method:'POST',body:'{}'})).json()}catch(e){x={err:'ماكو اتصال، جرب مرة ثانية'}}
+  if(x.err){$('msg').textContent=x.err;$('msg').hidden=false;$('all').hidden=true;return}D=x;$('msg').hidden=true;$('all').hidden=false;const d=x.days[13];
+  $('now').innerHTML=[[x.now.open,'فاتحين التطبيق هسه'],[x.now.people,'بالغرف'],[x.now.games,'مباريات شغالة']].map(a=>`<span><b>${a[0]}</b> ${a[1]}</span>`).join('');
+  $('k').innerHTML=[[x.users,'كل الحسابات'],[d.players,'لاعبين اليوم'],[x.week,'لاعبين آخر 7 أيام'],[x.month,'لاعبين آخر 30 يوم'],[x.google,'مربوطين بـ Google'],[x.matches,'مباريات أونلاين كاملة'],[x.matches?dur(x.avg):'-','معدل وقت المباراة'],[dur(x.open),'مجموع وقت الاستخدام'],[dur(x.play),'مجموع اللعب الأونلاين'],[x.friends,'صداقات'],[(x.sales.find(s=>s.item==='slipper')||{n:0}).n,'اشتروا النعال'],[(x.sales.find(s=>s.item==='bolt')||{n:0}).n,'اشتروا البرق']].map(a=>`<div><b class="n">${a[0]}</b><span>${a[1]}</span></div>`).join('');
+  bars();$('t').innerHTML=x.top.map(p=>`<tr><td>${esc(p.e)} ${esc(p.name)}<br><span style="font-size:13px;color:#6b6250">${esc(p.num)}</span></td><td>${p.lvl}</td><td>${dur(p.open)}</td><td>${dur(p.play)}</td><td>${p.games}</td><td>${ago(p.seen)}</td></tr>`).join('')}
+$('re').onclick=load;load();setInterval(()=>{if(!document.hidden)load()},60000)}</script></body></html>

@@ -16,13 +16,14 @@ const rooms=new Map();
 const MAIL='dawandy1@gmail.com';
 const PRIVACY=`<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سياسة الخصوصية، طيرة</title><body style="font:17px/1.8 Tahoma,sans-serif;max-width:680px;margin:auto;padding:24px;background:#fff6e2;color:#1c1a1e"><h1>سياسة الخصوصية، تطبيق طيرة</h1>
 <p>التطبيق ما بيه إعلانات، وما نبيع معلوماتك لأي أحد.</p>
-<h2>حسابك</h2><p>من تفتح التطبيق ينطيك رقم لاعب. نحفظ بالسيرفر: رقم اللاعب، والاسم والصورة أو الإيموجي اللي تختارهم، ومستواك واستكاناتك وإحصائيات لعبك، وقائمة أصدقائك وطلباتك واللي حظرتهم، وآخر وقت فتحت بيه التطبيق. ونستخدم كوكي وحدة حتى نعرف حسابك.</p>
+<h2>حسابك</h2><p>من تفتح التطبيق ينطيك رقم لاعب. نحفظ بالسيرفر: رقم اللاعب، والاسم والصورة أو الإيموجي اللي تختارهم، ومستواك واستكاناتك واللي شريته من المتجر وإحصائيات لعبك، وقائمة أصدقائك وطلباتك واللي حظرتهم، وآخر وقت فتحت بيه التطبيق، وكم دقيقة استخدمته ولعبت بيه كل يوم. هاي الأرقام يشوفها صاحب التطبيق بس، حتى يعرف شلون يطوره. ونستخدم كوكي وحدة حتى نعرف حسابك.</p>
 <h2>الربط بحساب Google</h2><p>اختياري. نحفظ رقم تعريف حساب Google بس، حتى ترجع لحسابك من جهاز ثاني. ما نحفظ إيميلك ولا اسمك بـ Google، وما نوصل لأي شي ثاني بحسابك.</p>
 <h2>شنو يشوفون اللاعبين</h2><p>اسمك والإيموجي ومستواك وإحصائياتك يشوفوها اللي يلعبون وياك. صورتك يشوفوها أصدقاؤك واللي وياك بغرفة خاصة، وبس. رقم اللاعب يظهر لأصدقائك واللي تنطيه إياه.</p>
 <h2>المحادثة الصوتية</h2><p>اختيارية وبغرف الأصدقاء بس. الصوت يمر من سيرفر التطبيق أو ينتقل مباشرة بين الأجهزة، وبالحالتين ما نسجله ولا نحفظه. وحتى يصير الاتصال المباشر، أجهزة اللاعبين بالمحادثة تتبادل عنوان الإنترنت (IP) بينها، ونستخدم خدمة STUN من Google وCloudflare.</p>
 <h2>على جهازك</h2><p>سجل آخر المباريات والإعدادات تنحفظ بمتصفح جهازك. مزود الاستضافة ممكن يسجل عنوان الإنترنت (IP) لتشغيل الخدمة.</p>
 <h2>حذف الحساب</h2><p>افتح الحساب داخل التطبيق واضغط "احذف حسابي". ينمسح حسابك وكل بياناته من السيرفر مباشرة. وإذا ما تكدر تدخل، راسلنا. حساب الضيف اللي ما لعب أونلاين وما عنده أصدقاء ينمسح بعد 60 يوم من آخر استخدام.</p>
 <h2>للتواصل</h2><p><a href="mailto:${MAIL}">${MAIL}</a></p></body></html>`;
+const BOARD=fs.readFileSync(path.join(__dirname,'admin.html'),'utf8');
 const clean=x=>String(x||'').replace(/[<>&"'`\u0000-\u001f]/g,'').trim();
 const face=x=>{const s=String(x||'');return /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,60000}$/.test(s)?s:''};
 const emoji=x=>{const s=String(x||'').slice(0,16);return/^[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f\u2640\u2642]+$/u.test(s)?s:'😎'};
@@ -39,7 +40,7 @@ function view(R,k){
     arms:[0,1,2,3].map(i=>S.arms[(i+k)%4]),lastArm:S.lastArm<0?-1:p(S.lastArm),
     hands:[0,1,2,3].map(i=>{const h=S.hands[(i+k)%4];return i===0||show?h:h.map(()=>[0,0])}),
     rounds:S.rounds.map(r=>({type:r.type,p:p(r.p),pts:k%2?[r.pts[1],r.pts[0]]:r.pts})),
-    say:S.say&&{...S.say,p:p(S.say.p)},gift:S.gift&&{to:p(S.gift.to),from:p(S.gift.from)},
+    say:S.say&&{...S.say,p:p(S.say.p)},kill:S.kill&&{...S.kill,p:p(S.kill.p)},gift:S.gift&&{to:p(S.gift.to),from:p(S.gift.from)},
     skip:S.skip&&{...S.skip,p:p(S.skip.p),by:p(S.skip.by)}}}
 const badge=x=>{const u=x.uid&&A.byId(x.uid);if(!u)return{};const L=A.lvl(u.xp);return{lvl:L,title:A.title(L),acc:1}};
 const write=(c,t,d)=>c.write('event: '+t+'\ndata: '+JSON.stringify(d)+'\n\n');
@@ -50,11 +51,11 @@ function sendRoom(R,only){R.seats.forEach((s,k)=>{if(!s||(only&&s!==only))return
 
 /* one timer a room: computer moves, automatic ماكو, time limits, next round */
 function sched(R){
-  clearTimeout(R.timer);R.due=0;const S=R.S;if(!S||S.ph==='end')return;
+  clearTimeout(R.timer);R.due=0;const S=R.S;if(!S||S.ph==='end')return;const WAIT=BOT+(S.kill?1900/FAST:0);
   if(S.ph==='over'){R.timer=setTimeout(()=>nextRound(R),NEXT);return}
   const k=actor(S),s=R.seats[k];
-  if(!s){R.timer=setTimeout(()=>move(R,bot(S)),BOT);return}
-  if(S.ph==='turn'&&!can(S,k)){R.timer=setTimeout(()=>move(R,{k:'maku'}),BOT);return}
+  if(!s){R.timer=setTimeout(()=>move(R,bot(S)),WAIT);return}
+  if(S.ph==='turn'&&!can(S,k)){R.timer=setTimeout(()=>move(R,{k:'maku'}),WAIT);return}
   const t=!online(s)?AWAY:R.pub?QUICK:LIMIT;R.due=Date.now()+t;R.timer=setTimeout(()=>{s.miss=(s.miss||0)+1;if(R.pub&&s.miss>=2){send(s,'out');drop(R,s);return}move(R,late(S))},t)}
 const send=(s,t)=>s.conns.forEach(c=>write(c,t,{}));
 function options(S){const h=S.hands[actor(S)],o=[];
@@ -65,7 +66,8 @@ function late(S){if(S.ph==='fly')return{k:'fly'};const o=options(S);return o[cry
 function allowed(S,a){
   if(options(S).some(o=>o.k===a.k&&o.i===a.i&&o.n===a.n))return true;
   const k=actor(S);return a.k==='fly'&&S.ph==='turn'&&can(S,k)&&sum(S.hands[k])<=2}
-function move(R,a){act(R.S,a);R.n++;R.ready.clear();if(!live(R.S))tally(R);sched(R);sendState(R);if(R.S.ph==='end'){prize(R);sendRoom(R);presence(R)}}
+const SAYS=6; // quick messages, by number: the words are in index.html
+function move(R,a){act(R.S,a);if(R.S.kill){const s=R.seats[R.S.kill.p];R.S.kill.fx=s?A.fxOf(s.uid):'hit'}R.n++;R.ready.clear();if(!live(R.S))tally(R);sched(R);sendState(R);if(R.S.ph==='end'){A.match((Date.now()-R.t0)/1000,R.S.max,R.seats.filter(online).length,R.pub);prize(R);sendRoom(R);presence(R)}}
 /* who played which rounds, so a late joiner is paid for his own part only */
 function tally(R){const r=R.S.rounds[R.S.rounds.length-1];R.seats.forEach((s,k)=>{if(!s||!s.uid)return;const t=R.tal.get(s.token)||{rounds:0,fly:0,x:0};t.rounds++;if(r.p===k&&r.type==='fly')t.fly++;if(r.p===k&&r.type==='x')t.x++;R.tal.set(s.token,t)})}
 /* istikans and experience: online matches with two or more real players still there at the end */
@@ -75,7 +77,7 @@ function prize(R){
   const pay=rows.length>1?rows.map(w=>({w,g:A.reward([w],S.max>=5&&w.rounds>=S.max/2)[0]})):[];
   R.seats.forEach(s=>{if(!s||!s.uid)return;const p=pay.find(x=>x.w.s===s);s.conns.forEach(c=>write(c,'prize',p&&p.g?{cups:p.g.cups,xp:p.g.xp,up:p.g.up,lvl:p.g.lvl,title:p.g.title}:{none:1}));if(p)tell(s.uid,'acct',{})})}
 function nextRound(R){if(!R.S||R.S.ph!=='over')return;deal(R.S);R.n++;R.ready.clear();sched(R);sendState(R)}
-function begin(R,max){R.startAt=0;R.tal=new Map();R.S=fresh(max);R.n++;R.ready.clear();sched(R);sendRoom(R);sendState(R);presence(R)}
+function begin(R,max){R.startAt=0;R.tal=new Map();R.t0=Date.now();R.S=fresh(max);R.n++;R.ready.clear();sched(R);sendRoom(R);sendState(R);presence(R)}
 /* a public room starts when four people are in, or when the wait is over */
 function waitPub(R){clearTimeout(R.timer);const full=R.seats.every(Boolean),at=full?Date.now()+3e3/FAST:R.openAt;R.startAt=at;R.timer=setTimeout(()=>{R.seats.forEach((s,k)=>{if(s&&!online(s))R.seats[k]=null});if(R.seats.some(Boolean))begin(R,5);else rooms.delete(R.code)},Math.max(0,at-Date.now()))}
 function checkReady(R){if(R.S&&R.S.ph==='over'){const on=R.seats.filter(online);if(on.length&&on.every(s=>R.ready.has(s.token)))nextRound(R)}}
@@ -101,7 +103,7 @@ const API={
     begin(R,Math.max(1,Math.min(50,Math.floor(+b.max)||15)));return{}},
   act(b,R,s){const S=R.S,a=b.a||{};if(!live(S)||b.n!==R.n||R.seats[actor(S)]!==s||!allowed(S,a))return{err:'stale'};s.miss=0;move(R,{k:a.k,i:a.i,n:a.n});return{}},
   ready(b,R,s){if(R.S&&R.S.ph==='over'){R.ready.add(s.token);sendState(R,s);checkReady(R)}return{}},
-  emote(b,R,s){if(Date.now()-(s.em||0)<1200)return{};s.em=Date.now();const k=R.seats.indexOf(s),e=emoji(b.e);R.seats.forEach((x,i)=>x&&x!==s&&x.conns.forEach(c=>write(c,'emote',{p:(k-i+4)%4,e})));return{}},
+  emote(b,R,s){if(Date.now()-(s.em||0)<1200)return{};s.em=Date.now();const k=R.seats.indexOf(s),say=Number.isInteger(b.q)&&b.q>=0&&b.q<SAYS,e=say?undefined:emoji(b.e),q=say?b.q:undefined;R.seats.forEach((x,i)=>x&&x!==s&&x.conns.forEach(c=>write(c,'emote',{p:(k-i+4)%4,e,q})));return{}},
   me(b,R,s){Object.assign(s,who(b));if(R.pub)s.img='';sendRoom(R);return{}},
   leave(b,R,s){drop(R,s);return{}},
   ping(){return{}}};
@@ -125,7 +127,11 @@ function cut(a,b,ks){for(const k of ks)A.run('DELETE FROM rel WHERE k=? AND ((a=
 const target=b=>b.pid?byPid(String(b.pid)):A.byNum(b.num),NONE={err:'ماكو لاعب بهذا الرقم'};
 const pace=new Map();setInterval(()=>pace.clear(),60e3).unref();
 const slow=(uid,n)=>{const c=(pace.get(uid)||0)+1;pace.set(uid,c);return c>n*FAST};
+const MIN=60/FAST;
+setInterval(()=>{const at=new Set();rooms.forEach(R=>{if(live(R.S))R.seats.forEach(s=>{if(s&&s.uid&&online(s))at.add(s.uid)})});
+  try{A.tx(()=>new Set([...lines.keys(),...at]).forEach(uid=>{if(A.byId(uid))A.tick(uid,60,at.has(uid)?60:0)}))}catch(e){console.error('tick',e.message)}},MIN*1000).unref();
 const PEOPLE={
+  admin(b,u){if(!A.isAdmin(u))return{err:'هاي الصفحة لصاحب التطبيق بس'};let people=0,games=0;rooms.forEach(R=>{if(live(R.S))games++;people+=R.seats.filter(online).length});return{...A.report(),now:{open:lines.size,people,rooms:rooms.size,games}}},
   friends(b,u){return{friends:friends(u.id).map(f=>card(u,f)),
     asks:A.all("SELECT u.* FROM rel r JOIN users u ON u.id=r.a WHERE r.b=? AND r.k='r' ORDER BY r.at DESC LIMIT 50",u.id).map(f=>card(u,f,1)),
     sent:A.all("SELECT u.* FROM rel r JOIN users u ON u.id=r.b WHERE r.a=? AND r.k='r' ORDER BY r.at DESC",u.id).map(f=>({name:f.name,e:f.e})),
@@ -142,6 +148,8 @@ const PEOPLE={
   unfriend(b,u){const t=A.byNum(b.num);if(!t)return NONE;cut(u.id,t.id,['f','r']);tell(t.id,'friends',{});return{}},
   block(b,u){const t=target(b);if(!t||t.id===u.id)return NONE;cut(u.id,t.id,['f','r']);A.run("INSERT OR IGNORE INTO rel VALUES(?,?,'b',?)",u.id,t.id,Date.now());tell(t.id,'friends',{});return{}},
   unblock(b,u){const t=A.byNum(b.num);if(t)A.run("DELETE FROM rel WHERE a=? AND b=? AND k='b'",u.id,t.id);return{}},
+  buy(b,u){const x=A.buy(u,String(b.item));return x.err?x:{ok:1}},
+  wear(b,u){const x=A.wear(u,String(b.fx));return x.err?x:{ok:1}},
   opts(b,u){A.run('UPDATE users SET noreq=? WHERE id=?',b.noreq?1:0,u.id);return{}},
   invite(b,u){const t=A.byNum(b.num),R=rooms.get(String(b.code||''));if(!t||!A.has(u.id,t.id,'f'))return{err:'هو مو بقائمة أصدقائك'};
     if(!R||R.pub||!R.seats.some(s=>s&&s.uid===u.id&&s.token===b.token))return{err:'سوي غرفة أول'};if(R.seats.every(Boolean))return{err:'الغرفة مليانة'};
@@ -150,10 +158,10 @@ const PEOPLE={
   save(b,u){const w=who(b);A.run('UPDATE users SET name=?,e=?,img=? WHERE id=?',w.name,w.e,w.img,u.id);nudge(u.id);return{}}};
 /* first call of every visit: finds the account, or makes a guest one */
 const born=new Map();setInterval(()=>born.clear(),36e5).unref();
-function hello(b,x){let u=A.user(x.key),key=x.key;
-  if(!u){if(b.peek)return{none:1};const n=(born.get(x.ip)||0)+1;born.set(x.ip,n);if(n>80*FAST)return{err:'محاولات هواي، انتظر شوية'};u=A.create(who(b));key=A.session(u.id);x.cookie(key)}
+function hello(b,x){let u=A.user(x.key),key=x.key,fresh=0;
+  if(!u){if(b.peek)return{none:1};const n=(born.get(x.ip)||0)+1;born.set(x.ip,n);if(n>80*FAST)return{err:'محاولات هواي، انتظر شوية'};u=A.create(who(b));key=A.session(u.id);x.cookie(key);fresh=1}
   else x.cookie(key);
-  A.run('UPDATE users SET seen=? WHERE id=?',Date.now(),u.id);const g=A.gift(u);return{...A.mine(A.byId(u.id),key),gift:g}}
+  A.run('UPDATE users SET seen=? WHERE id=?',Date.now(),u.id);const g=A.gift(u);return{...A.mine(A.byId(u.id),key),gift:g,fresh}}
 async function google(b,x){const u=A.user(x.key);if(!u)return{err:'افتح التطبيق من جديد وجرب'};if(slow(u.id,40))return{err:'انتظر شوية وجرب'};
   let sub;try{sub=await A.google(b.cred,A.nonce(x.key))}catch(e){console.error('google keys',e.message);return{err:'ما كدرنا نوصل لـ Google، جرب بعد شوية'}}
   if(!sub)return{err:'ما كدرنا نتأكد من حساب Google، جرب مرة ثانية'};
@@ -173,6 +181,7 @@ const web=http.createServer((q,r)=>{
   if(q.method==='GET'&&u.pathname==='/'){r.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','referrer-policy':'strict-origin-when-cross-origin','x-content-type-options':'nosniff'});return r.end(html)}
   if(q.method==='GET'&&u.pathname==='/icon.png'){r.writeHead(200,{'content-type':'image/png','cache-control':'max-age=86400'});return r.end(icon)}
   if(q.method==='GET'&&u.pathname==='/manifest.webmanifest'){r.writeHead(200,{'content-type':'application/manifest+json'});return r.end(manifest)}
+  if(q.method==='GET'&&u.pathname==='/admin'){r.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-robots-tag':'noindex'});return r.end(BOARD)}
   if(q.method==='GET'&&u.pathname==='/privacy'){r.writeHead(200,{'content-type':'text/html; charset=utf-8'});return r.end(PRIVACY)}
   if(q.method==='GET'&&u.pathname==='/.well-known/assetlinks.json'){r.writeHead(200,{'content-type':'application/json'});return r.end(process.env.ASSETLINKS||'[]')}
   const key=((q.headers.cookie||'').match(/(?:^|;\s*)tk=([0-9a-f]{48})/)||[])[1]||'';
